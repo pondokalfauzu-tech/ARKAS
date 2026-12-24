@@ -675,6 +675,15 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    app.use((req, res, next) => {
+      const reqPath = req.path;
+      if (reqPath === '/' || reqPath === '/index.html' || reqPath.startsWith('/src/')) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      }
+      next();
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
