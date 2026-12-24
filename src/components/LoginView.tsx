@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { ArrowRight, BookOpen, Calculator, FileCheck2, Landmark, ShieldCheck } from 'lucide-react';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface LoginViewProps {
   onSignIn: () => Promise<void>;
@@ -143,8 +142,6 @@ export function LoginView({ onSignIn, onUseLocal, error }: LoginViewProps) {
             >
               <span>Lanjutkan Mode Lokal (Tanpa Login)</span>
             </button>
-
-            <PWAInstallButton variant="subtle" />
           </div>
 
           <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-500 text-center">

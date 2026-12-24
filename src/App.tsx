@@ -24,7 +24,6 @@ import { LaporanView } from './components/LaporanView';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PengaturanView } from './components/PengaturanView';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { RkasView } from './components/RkasView';
 import {
   createBkuTransaction,
@@ -724,7 +723,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton variant="header" />
             {user && (
               <button
                 type="button"

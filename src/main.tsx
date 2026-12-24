@@ -19,6 +19,13 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       });
     }
   } else {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let hasReloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || hasReloaded) return;
+      hasReloaded = true;
+      window.location.reload();
+    });
     registerSW({
       immediate: true,
       onRegisteredSW(_swUrl, registration) {

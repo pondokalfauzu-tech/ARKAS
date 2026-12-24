@@ -30,6 +30,7 @@ export function PengaturanView({ school, onSave, onExportBackup }: PengaturanVie
   const [komite, setKomite] = useState(school?.komite ?? '');
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!school) return;
@@ -59,6 +60,7 @@ export function PengaturanView({ school, onSave, onExportBackup }: PengaturanVie
     e.preventDefault();
     setSaving(true);
     setSavedNotice(false);
+    setSaveError(null);
     try {
       await onSave({
         namaSekolah,
@@ -83,6 +85,9 @@ export function PengaturanView({ school, onSave, onExportBackup }: PengaturanVie
       });
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 3000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan profil sekolah.';
+      setSaveError(msg);
     } finally {
       setSaving(false);
     }
@@ -332,7 +337,10 @@ export function PengaturanView({ school, onSave, onExportBackup }: PengaturanVie
           </div>
         </section>
 
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {saveError && (
+            <span className="text-xs font-medium text-red-700">{saveError}</span>
+          )}
           {savedNotice && (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
               <Check className="w-4 h-4" />
