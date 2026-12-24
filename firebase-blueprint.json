@@ -1,0 +1,501 @@
+{
+  "entities": {
+    "SchoolProfile": {
+      "title": "SchoolProfile",
+      "description": "Identitas satuan pendidikan, pejabat penandatangan, dan pagu anggaran BOSP tahunan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "namaSekolah": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "npsn": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^[A-Za-z0-9]+$"
+        },
+        "jenjang": {
+          "type": "string",
+          "enum": ["PAUD", "SD", "SMP", "SMA", "SMK", "SLB", "Kesetaraan"]
+        },
+        "statusSekolah": {
+          "type": "string",
+          "enum": ["Negeri", "Swasta"]
+        },
+        "alamat": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "kecamatan": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "kabupaten": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "provinsi": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "tahunAnggaran": {
+          "type": "integer"
+        },
+        "jumlahSiswa": {
+          "type": "integer"
+        },
+        "paguReguler": {
+          "type": "number"
+        },
+        "paguKinerja": {
+          "type": "number"
+        },
+        "paguSilpa": {
+          "type": "number"
+        },
+        "kepalaSekolah": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "nipKepalaSekolah": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "bendahara": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "nipBendahara": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "komite": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "seeded": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "namaSekolah",
+        "npsn",
+        "jenjang",
+        "statusSekolah",
+        "tahunAnggaran",
+        "paguReguler",
+        "paguKinerja",
+        "paguSilpa",
+        "seeded",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RkasItem": {
+      "title": "RkasItem",
+      "description": "Rincian kertas kerja Rencana Kegiatan dan Anggaran Sekolah (RKAS).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tahunAnggaran": {
+          "type": "integer"
+        },
+        "snp": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "kodeKegiatan": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "namaKegiatan": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180
+        },
+        "kodeRekening": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "kategoriBelanja": {
+          "type": "string",
+          "enum": ["OPERASI", "MODAL"]
+        },
+        "uraian": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 220
+        },
+        "sumberDana": {
+          "type": "string",
+          "enum": ["BOS_REGULER", "BOS_KINERJA", "SILPA"]
+        },
+        "volume": {
+          "type": "number"
+        },
+        "satuan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "hargaSatuan": {
+          "type": "number"
+        },
+        "totalAnggaran": {
+          "type": "number"
+        },
+        "alokasiBulan": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DRAF", "DIAJUKAN", "DISAHKAN"]
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "tahunAnggaran",
+        "snp",
+        "kodeKegiatan",
+        "namaKegiatan",
+        "kodeRekening",
+        "kategoriBelanja",
+        "uraian",
+        "sumberDana",
+        "volume",
+        "satuan",
+        "hargaSatuan",
+        "totalAnggaran",
+        "alokasiBulan",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BkuTransaction": {
+      "title": "BkuTransaction",
+      "description": "Catatan transaksi Buku Kas Umum (BKU) bulanan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tahunAnggaran": {
+          "type": "integer"
+        },
+        "bulan": {
+          "type": "integer"
+        },
+        "tanggal": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "noBukti": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "jenis": {
+          "type": "string",
+          "enum": [
+            "SALDO_AWAL",
+            "TERIMA_DANA",
+            "TARIK_TUNAI",
+            "SETOR_TUNAI",
+            "BELANJA",
+            "BUNGA_BANK",
+            "ADMIN_BANK",
+            "SETOR_PAJAK",
+            "PUNGUT_PAJAK"
+          ]
+        },
+        "uraian": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240
+        },
+        "sumberDana": {
+          "type": "string",
+          "enum": ["BOS_REGULER", "BOS_KINERJA", "SILPA"]
+        },
+        "metode": {
+          "type": "string",
+          "enum": ["BANK", "TUNAI"]
+        },
+        "rkasId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "kodeKegiatan": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "kodeRekening": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "kategoriBelanja": {
+          "type": "string",
+          "enum": ["OPERASI", "MODAL", "NON_BELANJA"]
+        },
+        "penerima": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "debit": {
+          "type": "number"
+        },
+        "kredit": {
+          "type": "number"
+        },
+        "nilaiPajak": {
+          "type": "number"
+        },
+        "jenisPajak": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "tahunAnggaran",
+        "bulan",
+        "tanggal",
+        "noBukti",
+        "jenis",
+        "uraian",
+        "sumberDana",
+        "metode",
+        "debit",
+        "kredit",
+        "nilaiPajak",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TaxEntry": {
+      "title": "TaxEntry",
+      "description": "Buku Pembantu Pajak atas pembelanjaan BOSP.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bkuId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "tahunAnggaran": {
+          "type": "integer"
+        },
+        "bulan": {
+          "type": "integer"
+        },
+        "tanggal": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "noBukti": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "jenisPajak": {
+          "type": "string",
+          "enum": ["PPN", "PPH21", "PPH22", "PPH23", "PAJAK_DAERAH"]
+        },
+        "uraian": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240
+        },
+        "dpp": {
+          "type": "number"
+        },
+        "tarifPersen": {
+          "type": "number"
+        },
+        "nilaiPajak": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["BELUM_SETOR", "SUDAH_SETOR"]
+        },
+        "ntpn": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "tanggalSetor": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "bkuId",
+        "tahunAnggaran",
+        "bulan",
+        "tanggal",
+        "noBukti",
+        "jenisPajak",
+        "uraian",
+        "dpp",
+        "tarifPersen",
+        "nilaiPajak",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonthlyPeriod": {
+      "title": "MonthlyPeriod",
+      "description": "Status pembukaan dan penutupan BKU bulanan serta berita acara kas opname.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tahunAnggaran": {
+          "type": "integer"
+        },
+        "bulan": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["BELUM_DIBUKA", "AKTIF", "TUTUP"]
+        },
+        "saldoAkhirBank": {
+          "type": "number"
+        },
+        "saldoAkhirTunai": {
+          "type": "number"
+        },
+        "kasOpnameFisik": {
+          "type": "number"
+        },
+        "selisih": {
+          "type": "number"
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "closedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "tahunAnggaran",
+        "bulan",
+        "status",
+        "saldoAkhirBank",
+        "saldoAkhirTunai",
+        "kasOpnameFisik",
+        "selisih",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "SchoolProfile" },
+      "description": "Profil sekolah dan pagu anggaran BOSP milik pengguna (schoolId = UID pengguna)."
+    },
+    "/schools/{schoolId}/rkas/{itemId}": {
+      "schema": { "$ref": "RkasItem" },
+      "description": "Rincian kegiatan dan anggaran Kertas Kerja RKAS."
+    },
+    "/schools/{schoolId}/bku/{txId}": {
+      "schema": { "$ref": "BkuTransaction" },
+      "description": "Transaksi Buku Kas Umum bulanan."
+    },
+    "/schools/{schoolId}/pajak/{taxId}": {
+      "schema": { "$ref": "TaxEntry" },
+      "description": "Catatan pemungutan dan penyetoran pajak (Buku Pembantu Pajak)."
+    },
+    "/schools/{schoolId}/periods/{monthKey}": {
+      "schema": { "$ref": "MonthlyPeriod" },
+      "description": "Status tutup BKU bulanan dan hasil kas opname."
+    }
+  }
+}

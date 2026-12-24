@@ -1,0 +1,6 @@
+{
+  "name": "ARKAS 4.3.3",
+  "description": "Aplikasi Rencana Kegiatan dan Anggaran Sekolah (ARKAS) versi 4.3.3 untuk pengelolaan RKAS, BKU, Buku Pembantu Pajak, dan laporan BOSP.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,370 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Hardened Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSchoolOwner(schoolId) {
+      return isVerifiedUser() && schoolId == request.auth.uid;
+    }
+
+    function parentSchoolExists(schoolId) {
+      return exists(/databases/$(database)/documents/schools/$(schoolId))
+        && get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerId == request.auth.uid;
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0 && val <= 100000000000;
+    }
+
+    function isValidDateString(val) {
+      return val is string
+        && val.size() == 10
+        && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidSchoolProfile(data, schoolId) {
+      return data.keys().hasAll([
+          'ownerId', 'namaSekolah', 'npsn', 'jenjang', 'statusSekolah',
+          'tahunAnggaran', 'paguReguler', 'paguKinerja', 'paguSilpa',
+          'seeded', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'namaSekolah', 'npsn', 'jenjang', 'statusSekolah',
+          'alamat', 'kecamatan', 'kabupaten', 'provinsi', 'tahunAnggaran',
+          'jumlahSiswa', 'paguReguler', 'paguKinerja', 'paguSilpa',
+          'kepalaSekolah', 'nipKepalaSekolah', 'bendahara', 'nipBendahara',
+          'komite', 'seeded', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == schoolId
+        && data.namaSekolah is string && data.namaSekolah.size() >= 2 && data.namaSekolah.size() <= 160
+        && data.npsn is string && data.npsn.size() >= 8 && data.npsn.size() <= 16 && data.npsn.matches('^[A-Za-z0-9]+$')
+        && data.jenjang in ['PAUD', 'SD', 'SMP', 'SMA', 'SMK', 'SLB', 'Kesetaraan']
+        && data.statusSekolah in ['Negeri', 'Swasta']
+        && isOptString(data, 'alamat', 240)
+        && isOptString(data, 'kecamatan', 100)
+        && isOptString(data, 'kabupaten', 100)
+        && isOptString(data, 'provinsi', 100)
+        && data.tahunAnggaran is int && data.tahunAnggaran >= 2020 && data.tahunAnggaran <= 2100
+        && (!('jumlahSiswa' in data) || (data.jumlahSiswa is int && data.jumlahSiswa >= 0 && data.jumlahSiswa <= 50000))
+        && isNonNegNumber(data.paguReguler)
+        && isNonNegNumber(data.paguKinerja)
+        && isNonNegNumber(data.paguSilpa)
+        && isOptString(data, 'kepalaSekolah', 120)
+        && isOptString(data, 'nipKepalaSekolah', 40)
+        && isOptString(data, 'bendahara', 120)
+        && isOptString(data, 'nipBendahara', 40)
+        && isOptString(data, 'komite', 120)
+        && data.seeded is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRkasItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'tahunAnggaran', 'snp', 'kodeKegiatan', 'namaKegiatan',
+          'kodeRekening', 'kategoriBelanja', 'uraian', 'sumberDana',
+          'volume', 'satuan', 'hargaSatuan', 'totalAnggaran', 'alokasiBulan',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'tahunAnggaran', 'snp', 'kodeKegiatan', 'namaKegiatan',
+          'kodeRekening', 'kategoriBelanja', 'uraian', 'sumberDana',
+          'volume', 'satuan', 'hargaSatuan', 'totalAnggaran', 'alokasiBulan',
+          'status', 'catatan', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.tahunAnggaran is int && data.tahunAnggaran >= 2020 && data.tahunAnggaran <= 2100
+        && data.snp is string && data.snp.size() >= 2 && data.snp.size() <= 120
+        && data.kodeKegiatan is string && data.kodeKegiatan.size() >= 2 && data.kodeKegiatan.size() <= 32
+        && data.namaKegiatan is string && data.namaKegiatan.size() >= 2 && data.namaKegiatan.size() <= 180
+        && data.kodeRekening is string && data.kodeRekening.size() >= 2 && data.kodeRekening.size() <= 40
+        && data.kategoriBelanja in ['OPERASI', 'MODAL']
+        && data.uraian is string && data.uraian.size() >= 2 && data.uraian.size() <= 220
+        && data.sumberDana in ['BOS_REGULER', 'BOS_KINERJA', 'SILPA']
+        && (data.volume is int || data.volume is float) && data.volume > 0 && data.volume <= 1000000
+        && data.satuan is string && data.satuan.size() >= 1 && data.satuan.size() <= 40
+        && isNonNegNumber(data.hargaSatuan)
+        && isNonNegNumber(data.totalAnggaran)
+        && data.alokasiBulan is list && data.alokasiBulan.size() == 12
+        && (data.alokasiBulan[0] is int || data.alokasiBulan[0] is float)
+        && data.status in ['DRAF', 'DIAJUKAN', 'DISAHKAN']
+        && isOptString(data, 'catatan', 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBkuTransaction(data) {
+      return data.keys().hasAll([
+          'ownerId', 'tahunAnggaran', 'bulan', 'tanggal', 'noBukti', 'jenis',
+          'uraian', 'sumberDana', 'metode', 'debit', 'kredit', 'nilaiPajak',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'tahunAnggaran', 'bulan', 'tanggal', 'noBukti', 'jenis',
+          'uraian', 'sumberDana', 'metode', 'rkasId', 'kodeKegiatan',
+          'kodeRekening', 'kategoriBelanja', 'penerima', 'debit', 'kredit',
+          'nilaiPajak', 'jenisPajak', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.tahunAnggaran is int && data.tahunAnggaran >= 2020 && data.tahunAnggaran <= 2100
+        && data.bulan is int && data.bulan >= 1 && data.bulan <= 12
+        && isValidDateString(data.tanggal)
+        && data.noBukti is string && data.noBukti.size() >= 1 && data.noBukti.size() <= 48
+        && data.jenis in [
+          'SALDO_AWAL', 'TERIMA_DANA', 'TARIK_TUNAI', 'SETOR_TUNAI',
+          'BELANJA', 'BUNGA_BANK', 'ADMIN_BANK', 'SETOR_PAJAK', 'PUNGUT_PAJAK'
+        ]
+        && data.uraian is string && data.uraian.size() >= 2 && data.uraian.size() <= 240
+        && data.sumberDana in ['BOS_REGULER', 'BOS_KINERJA', 'SILPA']
+        && data.metode in ['BANK', 'TUNAI']
+        && isOptString(data, 'rkasId', 128)
+        && isOptString(data, 'kodeKegiatan', 32)
+        && isOptString(data, 'kodeRekening', 40)
+        && (!('kategoriBelanja' in data) || data.kategoriBelanja in ['OPERASI', 'MODAL', 'NON_BELANJA'])
+        && isOptString(data, 'penerima', 140)
+        && isNonNegNumber(data.debit)
+        && isNonNegNumber(data.kredit)
+        && isNonNegNumber(data.nilaiPajak)
+        && isOptString(data, 'jenisPajak', 32)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTaxEntry(data) {
+      return data.keys().hasAll([
+          'ownerId', 'bkuId', 'tahunAnggaran', 'bulan', 'tanggal', 'noBukti',
+          'jenisPajak', 'uraian', 'dpp', 'tarifPersen', 'nilaiPajak', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'bkuId', 'tahunAnggaran', 'bulan', 'tanggal', 'noBukti',
+          'jenisPajak', 'uraian', 'dpp', 'tarifPersen', 'nilaiPajak', 'status',
+          'ntpn', 'tanggalSetor', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.bkuId is string && data.bkuId.size() >= 1 && data.bkuId.size() <= 128
+        && data.tahunAnggaran is int && data.tahunAnggaran >= 2020 && data.tahunAnggaran <= 2100
+        && data.bulan is int && data.bulan >= 1 && data.bulan <= 12
+        && isValidDateString(data.tanggal)
+        && data.noBukti is string && data.noBukti.size() >= 1 && data.noBukti.size() <= 48
+        && data.jenisPajak in ['PPN', 'PPH21', 'PPH22', 'PPH23', 'PAJAK_DAERAH']
+        && data.uraian is string && data.uraian.size() >= 2 && data.uraian.size() <= 240
+        && isNonNegNumber(data.dpp)
+        && (data.tarifPersen is int || data.tarifPersen is float) && data.tarifPersen >= 0 && data.tarifPersen <= 100
+        && isNonNegNumber(data.nilaiPajak)
+        && data.status in ['BELUM_SETOR', 'SUDAH_SETOR']
+        && isOptString(data, 'ntpn', 48)
+        && (!('tanggalSetor' in data) || data.tanggalSetor == '' || isValidDateString(data.tanggalSetor))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonthlyPeriod(data) {
+      return data.keys().hasAll([
+          'ownerId', 'tahunAnggaran', 'bulan', 'status',
+          'saldoAkhirBank', 'saldoAkhirTunai', 'kasOpnameFisik', 'selisih',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'tahunAnggaran', 'bulan', 'status',
+          'saldoAkhirBank', 'saldoAkhirTunai', 'kasOpnameFisik', 'selisih',
+          'catatan', 'closedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.tahunAnggaran is int && data.tahunAnggaran >= 2020 && data.tahunAnggaran <= 2100
+        && data.bulan is int && data.bulan >= 1 && data.bulan <= 12
+        && data.status in ['BELUM_DIBUKA', 'AKTIF', 'TUTUP']
+        && (data.saldoAkhirBank is int || data.saldoAkhirBank is float)
+        && (data.saldoAkhirTunai is int || data.saldoAkhirTunai is float)
+        && isNonNegNumber(data.kasOpnameFisik)
+        && (data.selisih is int || data.selisih is float)
+        && isOptString(data, 'catatan', 240)
+        && isOptString(data, 'closedAt', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- School Root Document ----------
+    match /schools/{schoolId} {
+      allow get: if isValidId(schoolId) && isSchoolOwner(schoolId);
+      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isValidId(schoolId)
+        && isSchoolOwner(schoolId)
+        && isValidSchoolProfile(incoming(), schoolId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(schoolId)
+        && isSchoolOwner(schoolId)
+        && isValidSchoolProfile(incoming(), schoolId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'namaSekolah', 'npsn', 'jenjang', 'statusSekolah', 'alamat',
+            'kecamatan', 'kabupaten', 'provinsi', 'tahunAnggaran', 'jumlahSiswa',
+            'paguReguler', 'paguKinerja', 'paguSilpa', 'kepalaSekolah',
+            'nipKepalaSekolah', 'bendahara', 'nipBendahara', 'komite',
+            'seeded', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(schoolId) && isSchoolOwner(schoolId);
+
+      // ---------- RKAS Subcollection ----------
+      match /rkas/{itemId} {
+        allow get: if isValidId(schoolId) && isValidId(itemId) && isSchoolOwner(schoolId);
+        allow list: if isSchoolOwner(schoolId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(schoolId) && isValidId(itemId)
+          && isSchoolOwner(schoolId)
+          && isValidRkasItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentSchoolExists(schoolId);
+
+        allow update: if isValidId(schoolId) && isValidId(itemId)
+          && isSchoolOwner(schoolId)
+          && isValidRkasItem(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().diff(existing()).affectedKeys().hasOnly([
+              'snp', 'kodeKegiatan', 'namaKegiatan', 'kodeRekening',
+              'kategoriBelanja', 'uraian', 'sumberDana', 'volume', 'satuan',
+              'hargaSatuan', 'totalAnggaran', 'alokasiBulan', 'catatan', 'updatedAt'
+            ]))
+            || (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
+
+        allow delete: if isValidId(schoolId) && isValidId(itemId) && isSchoolOwner(schoolId);
+      }
+
+      // ---------- BKU Subcollection ----------
+      match /bku/{txId} {
+        allow get: if isValidId(schoolId) && isValidId(txId) && isSchoolOwner(schoolId);
+        allow list: if isSchoolOwner(schoolId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(schoolId) && isValidId(txId)
+          && isSchoolOwner(schoolId)
+          && isValidBkuTransaction(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentSchoolExists(schoolId);
+
+        allow update: if isValidId(schoolId) && isValidId(txId)
+          && isSchoolOwner(schoolId)
+          && isValidBkuTransaction(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'tanggal', 'noBukti', 'uraian', 'sumberDana', 'metode',
+            'penerima', 'debit', 'kredit', 'nilaiPajak', 'jenisPajak', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(schoolId) && isValidId(txId) && isSchoolOwner(schoolId);
+      }
+
+      // ---------- Buku Pembantu Pajak Subcollection ----------
+      match /pajak/{taxId} {
+        allow get: if isValidId(schoolId) && isValidId(taxId) && isSchoolOwner(schoolId);
+        allow list: if isSchoolOwner(schoolId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(schoolId) && isValidId(taxId)
+          && isSchoolOwner(schoolId)
+          && isValidTaxEntry(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentSchoolExists(schoolId);
+
+        allow update: if isValidId(schoolId) && isValidId(taxId)
+          && isSchoolOwner(schoolId)
+          && isValidTaxEntry(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().bkuId == existing().bkuId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'ntpn', 'tanggalSetor', 'updatedAt'
+            ]))
+            || (incoming().diff(existing()).affectedKeys().hasOnly([
+              'uraian', 'dpp', 'tarifPersen', 'nilaiPajak', 'jenisPajak', 'updatedAt'
+            ]))
+          );
+
+        allow delete: if isValidId(schoolId) && isValidId(taxId) && isSchoolOwner(schoolId);
+      }
+
+      // ---------- Monthly Periods Subcollection ----------
+      match /periods/{monthKey} {
+        allow get: if isValidId(schoolId) && isValidId(monthKey) && isSchoolOwner(schoolId);
+        allow list: if isSchoolOwner(schoolId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(schoolId) && isValidId(monthKey)
+          && isSchoolOwner(schoolId)
+          && isValidMonthlyPeriod(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentSchoolExists(schoolId);
+
+        allow update: if isValidId(schoolId) && isValidId(monthKey)
+          && isSchoolOwner(schoolId)
+          && isValidMonthlyPeriod(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().tahunAnggaran == existing().tahunAnggaran
+          && incoming().bulan == existing().bulan
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (existing().status != 'TUTUP' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'saldoAkhirBank', 'saldoAkhirTunai', 'kasOpnameFisik',
+              'selisih', 'catatan', 'closedAt', 'updatedAt'
+            ]))
+            || (existing().status == 'TUTUP' && incoming().status == 'AKTIF' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'catatan', 'updatedAt'
+            ]))
+          );
+
+        allow delete: if isValidId(schoolId) && isValidId(monthKey) && isSchoolOwner(schoolId);
+      }
+    }
+  }
+}
