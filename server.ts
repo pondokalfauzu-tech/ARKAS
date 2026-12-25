@@ -348,6 +348,45 @@ function validatePdfPayload(req: Request, res: Response): {
   return { cleanBase64, fileName, tahun, defaultBulan };
 }
 
+const PDF_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const PDF_FALLBACK_MODEL = 'gemini-helium';
+
+function isTransientModelError(err: unknown): boolean {
+  const status = (err as { status?: number })?.status;
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+async function createPdfInteractionWithFallback(
+  ai: GoogleGenAI,
+  params: {
+    system_instruction: string;
+    input: Parameters<GoogleGenAI['interactions']['create']>[0]['input'];
+    response_format: Parameters<GoogleGenAI['interactions']['create']>[0]['response_format'];
+  },
+) {
+  try {
+    return await ai.interactions.create({
+      model: PDF_PRIMARY_MODEL,
+      store: false,
+      ...params,
+    });
+  } catch (primaryErr) {
+    if (!isTransientModelError(primaryErr)) {
+      throw primaryErr;
+    }
+    console.warn(
+      `PDF parse primary model (${PDF_PRIMARY_MODEL}) unavailable, retrying with ${PDF_FALLBACK_MODEL}:`,
+      (primaryErr as { status?: number; message?: string })?.status,
+    );
+    return await ai.interactions.create({
+      model: PDF_FALLBACK_MODEL,
+      store: false,
+      generation_config: { thinking_level: 'low' },
+      ...params,
+    });
+  }
+}
+
 function handleGeminiPdfError(err: unknown, res: Response) {
   const errObj = err as { status?: number; message?: string };
   const status = typeof errObj?.status === 'number' ? errObj.status : 500;
@@ -363,6 +402,12 @@ function handleGeminiPdfError(err: unknown, res: Response) {
   if (status === 429) {
     res.status(429).json({
       error: 'Batas permintaan pembaca PDF sedang penuh. Silakan coba lagi sebentar lagi.',
+    });
+    return;
+  }
+  if (status === 503 || status === 504) {
+    res.status(503).json({
+      error: 'Server pembaca PDF sedang padat. Silakan coba unggah ulang beberapa saat lagi.',
     });
     return;
   }
@@ -410,9 +455,7 @@ app.post('/api/rkas/parse-pdf', async (req: Request, res: Response) => {
       ...REKENING_LIST.map((r) => `- ${r.kode} (${r.kategori}): ${r.nama}`),
     ].join('\n');
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      store: false,
+    const interaction = await createPdfInteractionWithFallback(ai, {
       system_instruction:
         'Anda adalah asisten ekstraksi data anggaran sekolah (ARKAS 4.3.3 Indonesia). ' +
         'Tugas Anda membaca dokumen PDF (seperti Lembar Kertas Kerja RKAS, RAB, daftar belanja, atau penawaran barang) ' +
@@ -534,9 +577,7 @@ app.post('/api/bku/parse-pdf', async (req: Request, res: Response) => {
       ...REKENING_LIST.map((r) => `- ${r.kode} (${r.kategori}): ${r.nama}`),
     ].join('\n');
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      store: false,
+    const interaction = await createPdfInteractionWithFallback(ai, {
       system_instruction:
         'Anda adalah asisten ekstraksi transaksi Buku Kas Umum (BKU) ARKAS 4.3.3 Indonesia. ' +
         'Tugas Anda membaca dokumen PDF (seperti cetakan BKU, buku kas pembantu, rekening koran/mutasi bank, nota/kwitansi belanja, atau laporan realisasi kas) ' +
