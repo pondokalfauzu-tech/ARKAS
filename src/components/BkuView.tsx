@@ -478,7 +478,7 @@ export function BkuView({
                               <Users className="w-4 h-4" />
                             </button>
                           )}
-                          {tx.jenis === 'BELANJA' && onOpenKwitansi && (
+                          {onOpenKwitansi && (
                             <button
                               type="button"
                               onClick={() => onOpenKwitansi(tx.id)}
