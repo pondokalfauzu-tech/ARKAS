@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Plus, Printer, Search, Trash2, Users, X } from 'lucide-react';
+import { Download, Layers, Plus, Printer, Search, Trash2, Users, X } from 'lucide-react';
 import {
   downloadCsv,
   formatRupiah,
@@ -90,6 +90,352 @@ function buildSampleRecipients(targetTotal: number): HonorRecipient[] {
   return scaled;
 }
 
+function resolveRecipientsForTx(tx: BkuTransaction, store: HonorStoreMap): HonorRecipient[] {
+  const saved = store[tx.id];
+  if (saved && saved.length > 0) return saved;
+  if (tx.id.startsWith('bku_demo_')) {
+    return buildSampleRecipients(tx.kredit);
+  }
+  return [
+    {
+      id: `default_${tx.id}`,
+      nama: tx.penerima || 'Penerima Honorarium',
+      nuptkNip: '-',
+      jabatan: 'Guru / Tendik Non-ASN',
+      volume: 1,
+      satuan: 'OB',
+      tarif: tx.kredit,
+      pph21: tx.jenisPajak === 'PPH21' ? tx.nilaiPajak : 0,
+      noRekening: '-',
+    },
+  ];
+}
+
+interface HonorDaftarSheetProps {
+  tx: BkuTransaction;
+  recipients: HonorRecipient[];
+  school: SchoolProfile | null;
+  dasarSk: string;
+  kotaCetak: string;
+}
+
+function HonorDaftarSheet({
+  tx,
+  recipients,
+  school,
+  dasarSk,
+  kotaCetak,
+}: HonorDaftarSheetProps) {
+  const totalBruto = recipients.reduce(
+    (s, r) => s + Math.round((Number(r.volume) || 0) * (Number(r.tarif) || 0)),
+    0,
+  );
+  const totalPph21 = recipients.reduce((s, r) => s + Math.round(Number(r.pph21) || 0), 0);
+  const totalBersih = Math.max(0, totalBruto - totalPph21);
+
+  return (
+    <div className="print-break-inside-avoid bg-white border border-slate-300 rounded-sm p-6 sm:p-8 text-slate-900">
+      <div className="text-center border-b-2 border-slate-900 pb-4 mb-5">
+        <h2 className="text-base font-bold uppercase tracking-wide">
+          Daftar Tanda Terima Pembayaran Honorarium
+        </h2>
+        <p className="text-sm font-semibold mt-0.5">
+          {school?.namaSekolah || 'Satuan Pendidikan'}
+        </p>
+        <p className="text-xs text-slate-700 mt-0.5">
+          {[school?.alamat, school?.kecamatan, school?.kabupaten, school?.provinsi]
+            .filter(Boolean)
+            .join(', ')}
+          {school?.npsn ? ` · NPSN: ${school.npsn}` : ''}
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1 text-xs mb-5">
+        <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
+          <span className="text-slate-600">Bulan / Tahun Anggaran</span>
+          <span className="font-medium">
+            {NAMA_BULAN[tx.bulan - 1]} {tx.tahunAnggaran}
+          </span>
+        </div>
+        <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
+          <span className="text-slate-600">Nomor Bukti</span>
+          <span className="font-mono font-semibold">{tx.noBukti}</span>
+        </div>
+        <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
+          <span className="text-slate-600">Kode Kegiatan / Rekening</span>
+          <span className="font-mono">
+            {tx.kodeKegiatan || '07.12.01'} / {tx.kodeRekening || '5.1.02.02.01.0013'}
+          </span>
+        </div>
+        <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
+          <span className="text-slate-600">Sumber Dana / Metode</span>
+          <span className="font-medium">
+            {SUMBER_DANA_LABEL[tx.sumberDana]} · {tx.metode === 'BANK' ? 'Transfer Bank' : 'Kas Tunai'}
+          </span>
+        </div>
+        <div className="sm:col-span-2 flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
+          <span className="text-slate-600">Dasar / Uraian</span>
+          <span className="font-medium text-right">
+            {dasarSk ? `${dasarSk} — ` : ''}
+            {tx.uraian}
+          </span>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs border-collapse border border-slate-900">
+          <thead>
+            <tr className="bg-slate-100 text-slate-900">
+              <th className="border border-slate-900 py-2 px-2 w-8 text-center">No</th>
+              <th className="border border-slate-900 py-2 px-2.5 text-left">
+                Nama Penerima / NUPTK
+              </th>
+              <th className="border border-slate-900 py-2 px-2.5 text-left">
+                Jabatan / Tugas
+              </th>
+              <th className="border border-slate-900 py-2 px-2 text-center whitespace-nowrap">
+                Vol / Sat
+              </th>
+              <th className="border border-slate-900 py-2 px-2.5 text-right whitespace-nowrap">
+                Tarif (Rp)
+              </th>
+              <th className="border border-slate-900 py-2 px-2.5 text-right whitespace-nowrap">
+                Bruto (Rp)
+              </th>
+              <th className="border border-slate-900 py-2 px-2 text-right whitespace-nowrap">
+                PPh 21
+              </th>
+              <th className="border border-slate-900 py-2 px-2.5 text-right whitespace-nowrap">
+                Diterima Bersih
+              </th>
+              <th className="border border-slate-900 py-2 px-3 text-center w-36">
+                Tanda Tangan
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {recipients.map((r, idx) => {
+              const bruto = Math.round((Number(r.volume) || 0) * (Number(r.tarif) || 0));
+              const pph = Math.round(Number(r.pph21) || 0);
+              const bersih = Math.max(0, bruto - pph);
+              const isEven = idx % 2 === 1;
+              return (
+                <tr key={r.id} className="print-break-inside-avoid">
+                  <td className="border border-slate-900 py-3 px-2 text-center font-mono">
+                    {idx + 1}
+                  </td>
+                  <td className="border border-slate-900 py-2.5 px-2.5">
+                    <div className="font-medium text-slate-900">{r.nama || '________________'}</div>
+                    {r.nuptkNip && r.nuptkNip !== '-' && (
+                      <div className="text-[10px] font-mono text-slate-600 mt-0.5">
+                        NUPTK/NIP: {r.nuptkNip}
+                      </div>
+                    )}
+                  </td>
+                  <td className="border border-slate-900 py-2.5 px-2.5">{r.jabatan || '-'}</td>
+                  <td className="border border-slate-900 py-2.5 px-2 text-center font-mono whitespace-nowrap">
+                    {r.volume} {r.satuan}
+                  </td>
+                  <td className="border border-slate-900 py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                    {new Intl.NumberFormat('id-ID').format(Math.round(r.tarif))}
+                  </td>
+                  <td className="border border-slate-900 py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                    {new Intl.NumberFormat('id-ID').format(bruto)}
+                  </td>
+                  <td className="border border-slate-900 py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                    {pph > 0 ? new Intl.NumberFormat('id-ID').format(pph) : '-'}
+                  </td>
+                  <td className="border border-slate-900 py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
+                    {new Intl.NumberFormat('id-ID').format(bersih)}
+                  </td>
+                  <td className="border border-slate-900 py-2.5 px-2.5 align-bottom">
+                    <div
+                      className={`text-[10px] font-mono text-slate-700 ${
+                        isEven ? 'text-right pr-1' : 'text-left pl-1'
+                      }`}
+                    >
+                      {idx + 1}. ................
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+            <tr className="bg-slate-50 font-semibold">
+              <td
+                colSpan={5}
+                className="border border-slate-900 py-2.5 px-2.5 text-right uppercase tracking-wide"
+              >
+                Jumlah Total
+              </td>
+              <td className="border border-slate-900 py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                {new Intl.NumberFormat('id-ID').format(totalBruto)}
+              </td>
+              <td className="border border-slate-900 py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                {totalPph21 > 0 ? new Intl.NumberFormat('id-ID').format(totalPph21) : '-'}
+              </td>
+              <td className="border border-slate-900 py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                {new Intl.NumberFormat('id-ID').format(totalBersih)}
+              </td>
+              <td className="border border-slate-900" />
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-4 text-xs bg-slate-50 border border-slate-400 px-3 py-2">
+        <span className="font-semibold">Terbilang (Diterima Bersih): </span>
+        <span className="italic">{terbilangRupiah(totalBersih)}</span>
+      </div>
+
+      <div className="print-break-inside-avoid grid grid-cols-2 gap-8 mt-8 text-xs text-center">
+        <div>
+          <p>
+            Mengetahui / Setuju Dibayar,
+            <br />
+            Kepala Sekolah
+          </p>
+          <div className="mt-16">
+            <p className="font-semibold underline">
+              {school?.kepalaSekolah || '________________________'}
+            </p>
+            <p className="font-mono mt-0.5">NIP. {school?.nipKepalaSekolah || '-'}</p>
+          </div>
+        </div>
+        <div>
+          <p>
+            {kotaCetak || 'Kota'}, {formatTanggalId(tx.tanggal)}
+            <br />
+            Lunas Dibayar, Bendahara BOSP
+          </p>
+          <div className="mt-16">
+            <p className="font-semibold underline">
+              {school?.bendahara || '________________________'}
+            </p>
+            <p className="font-mono mt-0.5">NIP. {school?.nipBendahara || '-'}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface HonorSlipSheetProps {
+  tx: BkuTransaction;
+  recipient: HonorRecipient;
+  indexInTx: number;
+  school: SchoolProfile | null;
+  kotaCetak: string;
+  compact?: boolean;
+}
+
+function HonorSlipSheet({
+  tx,
+  recipient: r,
+  indexInTx,
+  school,
+  kotaCetak,
+  compact = false,
+}: HonorSlipSheetProps) {
+  const bruto = Math.round((Number(r.volume) || 0) * (Number(r.tarif) || 0));
+  const pph = Math.round(Number(r.pph21) || 0);
+  const bersih = Math.max(0, bruto - pph);
+
+  return (
+    <div
+      className={`print-break-inside-avoid bg-white border-2 border-slate-900 rounded-sm text-slate-900 ${
+        compact ? 'p-4' : 'p-6'
+      }`}
+    >
+      <div
+        className={`flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b-2 border-slate-900 ${
+          compact ? 'pb-2 mb-3' : 'pb-3 mb-4'
+        }`}
+      >
+        <div>
+          <h3 className={`${compact ? 'text-xs' : 'text-sm'} font-bold uppercase tracking-wide`}>
+            Bukti / Slip Pembayaran Honorarium
+          </h3>
+          <p className={`${compact ? 'text-[11px]' : 'text-xs'} font-medium mt-0.5`}>
+            {school?.namaSekolah || 'Satuan Pendidikan'}
+          </p>
+          <p className="text-[10px] font-mono text-slate-600">
+            NPSN: {school?.npsn || '-'}
+          </p>
+        </div>
+        <div className={`${compact ? 'text-[10px]' : 'text-[11px]'} font-mono space-y-0.5 sm:text-right`}>
+          <div>No. Bukti: {tx.noBukti}/{String(indexInTx + 1).padStart(2, '0')}</div>
+          <div>
+            Periode: {NAMA_BULAN[tx.bulan - 1]} {tx.tahunAnggaran}
+          </div>
+          <div>Sumber: {SUMBER_DANA_LABEL[tx.sumberDana]}</div>
+        </div>
+      </div>
+
+      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5 text-xs ${compact ? 'mb-2.5' : 'mb-4'}`}>
+        <div className="space-y-1">
+          <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
+            <span className="text-slate-600">Nama Penerima</span>
+            <span className="font-semibold">{r.nama || '-'}</span>
+          </div>
+          <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
+            <span className="text-slate-600">NUPTK / NIP</span>
+            <span className="font-mono">{r.nuptkNip || '-'}</span>
+          </div>
+          <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
+            <span className="text-slate-600">Jabatan / Tugas</span>
+            <span>{r.jabatan || '-'}</span>
+          </div>
+        </div>
+        <div className="space-y-1">
+          <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
+            <span className="text-slate-600">Rincian</span>
+            <span className="font-mono tabular-nums">
+              {r.volume} {r.satuan} × {formatRupiah(r.tarif)}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
+            <span className="text-slate-600">Potongan PPh 21</span>
+            <span className="font-mono tabular-nums">{formatRupiah(pph)}</span>
+          </div>
+          <div className="flex justify-between gap-2 border-b border-slate-900 pb-0.5 font-semibold">
+            <span>Diterima Bersih</span>
+            <span className="font-mono tabular-nums">{formatRupiah(bersih)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className={`text-[11px] bg-slate-50 border border-slate-400 px-3 py-1 italic ${compact ? 'mb-3' : 'mb-5'}`}>
+        Terbilang: {terbilangRupiah(bersih)}
+      </div>
+
+      <div className="grid grid-cols-2 gap-8 text-xs text-center">
+        <div>
+          <p>Bendahara BOSP,</p>
+          <div className={compact ? 'mt-8' : 'mt-12'}>
+            <p className="font-semibold underline">
+              {school?.bendahara || '________________________'}
+            </p>
+            <p className="font-mono text-[10px]">NIP. {school?.nipBendahara || '-'}</p>
+          </div>
+        </div>
+        <div>
+          <p>
+            {kotaCetak || 'Kota'}, {formatTanggalId(tx.tanggal)} · Yang Menerima,
+          </p>
+          <div className={compact ? 'mt-8' : 'mt-12'}>
+            <p className="font-semibold underline">
+              {r.nama || '________________________'}
+            </p>
+            <p className="text-[10px] text-slate-600">{r.jabatan || 'Penerima Honor'}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type HonorBatchContent = 'DAFTAR_DAN_SLIP' | 'DAFTAR_SAJA' | 'SLIP_SAJA';
+type SlipDensity = 'PENUH' | 'RINGKAS';
 interface BuktiHonorViewProps {
   school: SchoolProfile | null;
   bku: BkuTransaction[];
@@ -118,7 +464,10 @@ export function BuktiHonorView({
   const [showAllBelanja, setShowAllBelanja] = useState(false);
   const [search, setSearch] = useState('');
   const [monthFilter, setMonthFilter] = useState<number>(0);
-  const [printMode, setPrintMode] = useState<'daftar' | 'slip'>('daftar');
+  const [printMode, setPrintMode] = useState<'daftar' | 'slip' | 'semua'>('daftar');
+  const [batchContent, setBatchContent] = useState<HonorBatchContent>('DAFTAR_DAN_SLIP');
+  const [slipDensity, setSlipDensity] = useState<SlipDensity>('RINGKAS');
+  const [excludedTxIds, setExcludedTxIds] = useState<Set<string>>(() => new Set());
   const [editingOpen, setEditingOpen] = useState(true);
   const [kotaCetak, setKotaCetak] = useState(school?.kabupaten || 'Jakarta');
   const [dasarSk, setDasarSk] = useState(`SK Kepala Sekolah TA ${tahun}`);
@@ -188,25 +537,69 @@ export function BuktiHonorView({
 
   const activeRecipients: HonorRecipient[] = useMemo(() => {
     if (!activeTx) return [];
-    const saved = store[activeTx.id];
-    if (saved && saved.length > 0) return saved;
-    if (activeTx.id.startsWith('bku_demo_')) {
-      return buildSampleRecipients(activeTx.kredit);
-    }
-    return [
-      {
-        id: `default_${activeTx.id}`,
-        nama: activeTx.penerima || 'Penerima Honorarium',
-        nuptkNip: '-',
-        jabatan: 'Guru / Tendik Non-ASN',
-        volume: 1,
-        satuan: 'OB',
-        tarif: activeTx.kredit,
-        pph21: activeTx.jenisPajak === 'PPH21' ? activeTx.nilaiPajak : 0,
-        noRekening: '-',
-      },
-    ];
+    return resolveRecipientsForTx(activeTx, store);
   }, [activeTx, store]);
+
+  const batchTransactions = useMemo(
+    () =>
+      [...filteredList]
+        .filter((tx) => !excludedTxIds.has(tx.id))
+        .sort((a, b) => a.tanggal.localeCompare(b.tanggal) || a.noBukti.localeCompare(b.noBukti)),
+    [filteredList, excludedTxIds],
+  );
+
+  const batchEntries = useMemo(
+    () =>
+      batchTransactions.map((tx) => ({
+        tx,
+        recipients: resolveRecipientsForTx(tx, store),
+      })),
+    [batchTransactions, store],
+  );
+
+  const batchAllSlips = useMemo(
+    () =>
+      batchEntries.flatMap(({ tx, recipients }) =>
+        recipients.map((recipient, indexInTx) => ({ tx, recipient, indexInTx })),
+      ),
+    [batchEntries],
+  );
+
+  const batchTotalBruto = useMemo(
+    () =>
+      batchEntries.reduce(
+        (sum, e) =>
+          sum +
+          e.recipients.reduce(
+            (s, r) => s + Math.round((Number(r.volume) || 0) * (Number(r.tarif) || 0)),
+            0,
+          ),
+        0,
+      ),
+    [batchEntries],
+  );
+
+  const toggleBatchTx = (id: string) => {
+    setExcludedTxIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllBatch = () => {
+    const allIncluded = filteredList.every((tx) => !excludedTxIds.has(tx.id));
+    setExcludedTxIds((prev) => {
+      const next = new Set(prev);
+      if (allIncluded) {
+        filteredList.forEach((tx) => next.add(tx.id));
+      } else {
+        filteredList.forEach((tx) => next.delete(tx.id));
+      }
+      return next;
+    });
+  };
 
   const updateActiveRecipients = (next: HonorRecipient[]) => {
     if (!activeTx) return;
@@ -249,6 +642,55 @@ export function BuktiHonorView({
   const selisihBku = activeTx ? totalBruto - activeTx.kredit : 0;
 
   const handleExportCsv = () => {
+    if (printMode === 'semua') {
+      if (batchEntries.length === 0) return;
+      const rows: (string | number)[][] = [];
+      let rowNo = 1;
+      for (const { tx, recipients } of batchEntries) {
+        for (const r of recipients) {
+          const bruto = Math.round((Number(r.volume) || 0) * (Number(r.tarif) || 0));
+          const pph = Math.round(Number(r.pph21) || 0);
+          rows.push([
+            rowNo++,
+            tx.noBukti,
+            `${NAMA_BULAN[tx.bulan - 1]} ${tx.tahunAnggaran}`,
+            tx.tanggal,
+            r.nama || '-',
+            r.nuptkNip || '-',
+            r.jabatan || '-',
+            r.volume,
+            r.satuan,
+            r.tarif,
+            bruto,
+            pph,
+            Math.max(0, bruto - pph),
+            r.noRekening || '-',
+          ]);
+        }
+      }
+      downloadCsv(
+        `Bukti_Honor_Semua_${tahun}.csv`,
+        [
+          'No',
+          'No. Bukti',
+          'Periode',
+          'Tanggal',
+          'Nama Penerima',
+          'NUPTK / NIP',
+          'Jabatan / Tugas',
+          'Volume',
+          'Satuan',
+          'Tarif (Rp)',
+          'Jumlah Bruto (Rp)',
+          'PPh 21 (Rp)',
+          'Diterima Bersih (Rp)',
+          'No. Rekening',
+        ],
+        rows,
+      );
+      return;
+    }
+
     if (!activeTx) return;
     downloadCsv(
       `Bukti_Honor_${activeTx.noBukti}_${activeTx.tahunAnggaran}_${String(activeTx.bulan).padStart(2, '0')}.csv`,
@@ -447,7 +889,7 @@ export function BuktiHonorView({
           <button
             type="button"
             onClick={handleExportCsv}
-            disabled={!activeTx}
+            disabled={printMode === 'semua' ? batchEntries.length === 0 : !activeTx}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Download className="w-4 h-4" />
@@ -456,11 +898,17 @@ export function BuktiHonorView({
           <button
             type="button"
             onClick={() => window.print()}
-            disabled={!activeTx}
+            disabled={printMode === 'semua' ? batchEntries.length === 0 : !activeTx}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F2942] text-white text-sm font-medium hover:bg-[#173B5E] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Printer className="w-4 h-4" />
-            <span>{printMode === 'daftar' ? 'Cetak Daftar' : 'Cetak Slip'}</span>
+            <span>
+              {printMode === 'daftar'
+                ? 'Cetak Daftar'
+                : printMode === 'slip'
+                  ? `Cetak Slip (${activeRecipients.length})`
+                  : `Cetak Semua (${batchEntries.length})`}
+            </span>
           </button>
         </div>
       </div>
@@ -595,16 +1043,52 @@ export function BuktiHonorView({
                   >
                     Slip Perorangan
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrintMode('semua')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      printMode === 'semua'
+                        ? 'bg-[#0F2942] text-white'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Cetak Semua ({filteredList.length})</span>
+                  </button>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
+                  {printMode === 'semua' && (
+                    <select
+                      value={batchContent}
+                      onChange={(e) => setBatchContent(e.target.value as HonorBatchContent)}
+                      aria-label="Isi cetakan semua honor"
+                      className="px-2 py-1 border border-slate-200 rounded-md bg-white text-xs text-slate-800"
+                    >
+                      <option value="DAFTAR_DAN_SLIP">Daftar + Slip Semua</option>
+                      <option value="DAFTAR_SAJA">Daftar Tanda Terima Saja</option>
+                      <option value="SLIP_SAJA">Slip Perorangan Saja</option>
+                    </select>
+                  )}
+                  {(printMode === 'slip' ||
+                    (printMode === 'semua' && batchContent !== 'DAFTAR_SAJA')) && (
+                    <select
+                      value={slipDensity}
+                      onChange={(e) => setSlipDensity(e.target.value as SlipDensity)}
+                      aria-label="Tata letak slip honor"
+                      className="px-2 py-1 border border-slate-200 rounded-md bg-white text-xs text-slate-800"
+                    >
+                      <option value="RINGKAS">2 slip / halaman</option>
+                      <option value="PENUH">1 slip / halaman</option>
+                    </select>
+                  )}
                   <div className="flex items-center gap-1.5">
                     <span className="text-slate-500">Dasar SK:</span>
                     <input
                       type="text"
                       value={dasarSk}
                       onChange={(e) => setDasarSk(e.target.value)}
-                      className="w-40 px-2 py-1 border border-slate-200 rounded-md text-xs text-slate-800"
+                      className="w-36 px-2 py-1 border border-slate-200 rounded-md text-xs text-slate-800"
                     />
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -616,18 +1100,20 @@ export function BuktiHonorView({
                       className="w-28 px-2 py-1 border border-slate-200 rounded-md text-xs text-slate-800"
                     />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setEditingOpen((v) => !v)}
-                    className="text-xs font-medium text-[#0F2942] hover:underline cursor-pointer whitespace-nowrap"
-                  >
-                    {editingOpen ? 'Sembunyikan Editor' : 'Ubah Penerima'}
-                  </button>
+                  {printMode !== 'semua' && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingOpen((v) => !v)}
+                      className="text-xs font-medium text-[#0F2942] hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      {editingOpen ? 'Sembunyikan Editor' : 'Ubah Penerima'}
+                    </button>
+                  )}
                 </div>
               </div>
 
               {/* Editable Recipient Breakdown */}
-              {editingOpen && (
+              {editingOpen && printMode !== 'semua' && (
                 <div className="no-print bg-white border border-slate-200 rounded-xl overflow-hidden">
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 bg-slate-50/70">
                     <div className="text-xs">
@@ -774,288 +1260,192 @@ export function BuktiHonorView({
                 </div>
               )}
 
-              {/* Printable Sheet: Mode 1 — Daftar Tanda Terima Honorarium */}
+              {/* Printable Area */}
               {printMode === 'daftar' ? (
-                <div className="print-area bg-white border border-slate-300 rounded-sm p-6 sm:p-8 text-slate-900">
-                  <div className="text-center border-b-2 border-slate-900 pb-4 mb-5">
-                    <h2 className="text-base font-bold uppercase tracking-wide">
-                      Daftar Tanda Terima Pembayaran Honorarium
-                    </h2>
-                    <p className="text-sm font-semibold mt-0.5">
-                      {school?.namaSekolah || 'Satuan Pendidikan'}
-                    </p>
-                    <p className="text-xs text-slate-700 mt-0.5">
-                      {[school?.alamat, school?.kecamatan, school?.kabupaten, school?.provinsi]
-                        .filter(Boolean)
-                        .join(', ')}
-                      {school?.npsn ? ` · NPSN: ${school.npsn}` : ''}
-                    </p>
-                  </div>
-
-                  {/* Metadata Grid */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1 text-xs mb-5">
-                    <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
-                      <span className="text-slate-600">Bulan / Tahun Anggaran</span>
-                      <span className="font-medium">
-                        {NAMA_BULAN[activeTx.bulan - 1]} {activeTx.tahunAnggaran}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
-                      <span className="text-slate-600">Nomor Bukti</span>
-                      <span className="font-mono font-semibold">{activeTx.noBukti}</span>
-                    </div>
-                    <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
-                      <span className="text-slate-600">Kode Kegiatan / Rekening</span>
-                      <span className="font-mono">
-                        {activeTx.kodeKegiatan || '07.12.01'} / {activeTx.kodeRekening || '5.1.02.02.01.0013'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
-                      <span className="text-slate-600">Sumber Dana / Metode</span>
-                      <span className="font-medium">
-                        {SUMBER_DANA_LABEL[activeTx.sumberDana]} · {activeTx.metode === 'BANK' ? 'Transfer Bank' : 'Kas Tunai'}
-                      </span>
-                    </div>
-                    <div className="sm:col-span-2 flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
-                      <span className="text-slate-600">Dasar / Uraian</span>
-                      <span className="font-medium text-right">
-                        {dasarSk ? `${dasarSk} — ` : ''}{activeTx.uraian}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Official Honor Table with zig-zag signature column */}
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs border-collapse border border-slate-900">
-                      <thead>
-                        <tr className="bg-slate-100 text-slate-900">
-                          <th className="border border-slate-900 py-2 px-2 w-8 text-center">No</th>
-                          <th className="border border-slate-900 py-2 px-2.5 text-left">
-                            Nama Penerima / NUPTK
-                          </th>
-                          <th className="border border-slate-900 py-2 px-2.5 text-left">
-                            Jabatan / Tugas
-                          </th>
-                          <th className="border border-slate-900 py-2 px-2 text-center whitespace-nowrap">
-                            Vol / Sat
-                          </th>
-                          <th className="border border-slate-900 py-2 px-2.5 text-right whitespace-nowrap">
-                            Tarif (Rp)
-                          </th>
-                          <th className="border border-slate-900 py-2 px-2.5 text-right whitespace-nowrap">
-                            Bruto (Rp)
-                          </th>
-                          <th className="border border-slate-900 py-2 px-2 text-right whitespace-nowrap">
-                            PPh 21
-                          </th>
-                          <th className="border border-slate-900 py-2 px-2.5 text-right whitespace-nowrap">
-                            Diterima Bersih
-                          </th>
-                          <th className="border border-slate-900 py-2 px-3 text-center w-36">
-                            Tanda Tangan
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activeRecipients.map((r, idx) => {
-                          const bruto = Math.round((Number(r.volume) || 0) * (Number(r.tarif) || 0));
-                          const pph = Math.round(Number(r.pph21) || 0);
-                          const bersih = Math.max(0, bruto - pph);
-                          const isEven = idx % 2 === 1;
-                          return (
-                            <tr key={r.id} className="print-break-inside-avoid">
-                              <td className="border border-slate-900 py-3 px-2 text-center font-mono">
-                                {idx + 1}
-                              </td>
-                              <td className="border border-slate-900 py-2.5 px-2.5">
-                                <div className="font-medium text-slate-900">{r.nama || '________________'}</div>
-                                {r.nuptkNip && r.nuptkNip !== '-' && (
-                                  <div className="text-[10px] font-mono text-slate-600 mt-0.5">
-                                    NUPTK/NIP: {r.nuptkNip}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="border border-slate-900 py-2.5 px-2.5">{r.jabatan || '-'}</td>
-                              <td className="border border-slate-900 py-2.5 px-2 text-center font-mono whitespace-nowrap">
-                                {r.volume} {r.satuan}
-                              </td>
-                              <td className="border border-slate-900 py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                                {new Intl.NumberFormat('id-ID').format(Math.round(r.tarif))}
-                              </td>
-                              <td className="border border-slate-900 py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                                {new Intl.NumberFormat('id-ID').format(bruto)}
-                              </td>
-                              <td className="border border-slate-900 py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
-                                {pph > 0 ? new Intl.NumberFormat('id-ID').format(pph) : '-'}
-                              </td>
-                              <td className="border border-slate-900 py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
-                                {new Intl.NumberFormat('id-ID').format(bersih)}
-                              </td>
-                              <td className="border border-slate-900 py-2.5 px-2.5 align-bottom">
-                                <div
-                                  className={`text-[10px] font-mono text-slate-700 ${
-                                    isEven ? 'text-right pr-1' : 'text-left pl-1'
-                                  }`}
-                                >
-                                  {idx + 1}. ................
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                        <tr className="bg-slate-50 font-semibold">
-                          <td
-                            colSpan={5}
-                            className="border border-slate-900 py-2.5 px-2.5 text-right uppercase tracking-wide"
-                          >
-                            Jumlah Total
-                          </td>
-                          <td className="border border-slate-900 py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                            {new Intl.NumberFormat('id-ID').format(totalBruto)}
-                          </td>
-                          <td className="border border-slate-900 py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
-                            {totalPph21 > 0 ? new Intl.NumberFormat('id-ID').format(totalPph21) : '-'}
-                          </td>
-                          <td className="border border-slate-900 py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                            {new Intl.NumberFormat('id-ID').format(totalBersih)}
-                          </td>
-                          <td className="border border-slate-900" />
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Terbilang */}
-                  <div className="mt-4 text-xs bg-slate-50 border border-slate-400 px-3 py-2">
-                    <span className="font-semibold">Terbilang (Diterima Bersih): </span>
-                    <span className="italic">{terbilangRupiah(totalBersih)}</span>
-                  </div>
-
-                  {/* 2-Column Signatures */}
-                  <div className="print-break-inside-avoid grid grid-cols-2 gap-8 mt-8 text-xs text-center">
-                    <div>
-                      <p>
-                        Mengetahui / Setuju Dibayar,
-                        <br />
-                        Kepala Sekolah
-                      </p>
-                      <div className="mt-16">
-                        <p className="font-semibold underline">
-                          {school?.kepalaSekolah || '________________________'}
-                        </p>
-                        <p className="font-mono mt-0.5">NIP. {school?.nipKepalaSekolah || '-'}</p>
-                      </div>
-                    </div>
-                    <div>
-                      <p>
-                        {kotaCetak || 'Kota'}, {formatTanggalId(activeTx.tanggal)}
-                        <br />
-                        Lunas Dibayar, Bendahara BOSP
-                      </p>
-                      <div className="mt-16">
-                        <p className="font-semibold underline">
-                          {school?.bendahara || '________________________'}
-                        </p>
-                        <p className="font-mono mt-0.5">NIP. {school?.nipBendahara || '-'}</p>
-                      </div>
-                    </div>
-                  </div>
+                <div className="print-area">
+                  <HonorDaftarSheet
+                    tx={activeTx}
+                    recipients={activeRecipients}
+                    school={school}
+                    dasarSk={dasarSk}
+                    kotaCetak={kotaCetak}
+                  />
                 </div>
-              ) : (
-                /* Printable Sheet: Mode 2 — Individual Slips / Kwitansi Honor */
+              ) : printMode === 'slip' ? (
                 <div className="print-area space-y-5">
                   {activeRecipients.map((r, idx) => {
-                    const bruto = Math.round((Number(r.volume) || 0) * (Number(r.tarif) || 0));
-                    const pph = Math.round(Number(r.pph21) || 0);
-                    const bersih = Math.max(0, bruto - pph);
+                    const shouldBreak =
+                      slipDensity === 'PENUH' ? true : (idx + 1) % 2 === 0;
                     return (
                       <div
                         key={r.id}
-                        className="print-break-inside-avoid bg-white border-2 border-slate-900 rounded-sm p-6 text-slate-900"
+                        className={
+                          shouldBreak && idx < activeRecipients.length - 1
+                            ? 'print-page-break'
+                            : ''
+                        }
                       >
-                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b-2 border-slate-900 pb-3 mb-4">
-                          <div>
-                            <h3 className="text-sm font-bold uppercase tracking-wide">
-                              Bukti / Slip Pembayaran Honorarium
-                            </h3>
-                            <p className="text-xs font-medium mt-0.5">
-                              {school?.namaSekolah || 'Satuan Pendidikan'}
-                            </p>
-                            <p className="text-[11px] font-mono text-slate-600">
-                              NPSN: {school?.npsn || '-'}
-                            </p>
-                          </div>
-                          <div className="text-[11px] font-mono space-y-0.5 sm:text-right">
-                            <div>No. Bukti: {activeTx.noBukti}/{String(idx + 1).padStart(2, '0')}</div>
-                            <div>
-                              Periode: {NAMA_BULAN[activeTx.bulan - 1]} {activeTx.tahunAnggaran}
-                            </div>
-                            <div>Sumber: {SUMBER_DANA_LABEL[activeTx.sumberDana]}</div>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 text-xs mb-4">
-                          <div className="space-y-1.5">
-                            <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
-                              <span className="text-slate-600">Nama Penerima</span>
-                              <span className="font-semibold">{r.nama || '-'}</span>
-                            </div>
-                            <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
-                              <span className="text-slate-600">NUPTK / NIP</span>
-                              <span className="font-mono">{r.nuptkNip || '-'}</span>
-                            </div>
-                            <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
-                              <span className="text-slate-600">Jabatan / Tugas</span>
-                              <span>{r.jabatan || '-'}</span>
-                            </div>
-                          </div>
-                          <div className="space-y-1.5">
-                            <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
-                              <span className="text-slate-600">Rincian</span>
-                              <span className="font-mono tabular-nums">
-                                {r.volume} {r.satuan} × {formatRupiah(r.tarif)}
-                              </span>
-                            </div>
-                            <div className="flex justify-between gap-2 border-b border-dotted border-slate-300 pb-0.5">
-                              <span className="text-slate-600">Potongan PPh 21</span>
-                              <span className="font-mono tabular-nums">{formatRupiah(pph)}</span>
-                            </div>
-                            <div className="flex justify-between gap-2 border-b border-slate-900 pb-0.5 font-semibold">
-                              <span>Diterima Bersih</span>
-                              <span className="font-mono tabular-nums">{formatRupiah(bersih)}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="text-[11px] bg-slate-50 border border-slate-400 px-3 py-1.5 italic mb-5">
-                          Terbilang: {terbilangRupiah(bersih)}
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-8 text-xs text-center">
-                          <div>
-                            <p>Bendahara BOSP,</p>
-                            <div className="mt-12">
-                              <p className="font-semibold underline">
-                                {school?.bendahara || '________________________'}
-                              </p>
-                              <p className="font-mono text-[10px]">NIP. {school?.nipBendahara || '-'}</p>
-                            </div>
-                          </div>
-                          <div>
-                            <p>
-                              {kotaCetak || 'Kota'}, {formatTanggalId(activeTx.tanggal)} · Yang Menerima,
-                            </p>
-                            <div className="mt-12">
-                              <p className="font-semibold underline">
-                                {r.nama || '________________________'}
-                              </p>
-                              <p className="text-[10px] text-slate-600">{r.jabatan || 'Penerima Honor'}</p>
-                            </div>
-                          </div>
-                        </div>
+                        <HonorSlipSheet
+                          tx={activeTx}
+                          recipient={r}
+                          indexInTx={idx}
+                          school={school}
+                          kotaCetak={kotaCetak}
+                          compact={slipDensity === 'RINGKAS'}
+                        />
                       </div>
                     );
                   })}
+                </div>
+              ) : (
+                /* Mode 3: Cetak Semua Transaksi Honor sekaligus */
+                <div className="space-y-4">
+                  <div className="no-print bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div className="text-slate-600">
+                        <span className="font-semibold text-slate-900">
+                          {batchEntries.length} dari {filteredList.length} pembayaran honor dipilih
+                        </span>
+                        <span className="mx-1.5" aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">
+                          {batchAllSlips.length} penerima
+                        </span>
+                        <span className="mx-1.5" aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums font-medium text-slate-900">
+                          Total: {formatRupiah(batchTotalBruto)}
+                        </span>
+                      </div>
+                      {filteredList.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={toggleSelectAllBatch}
+                          className="text-xs font-medium text-[#0F2942] hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          {filteredList.every((tx) => !excludedTxIds.has(tx.id))
+                            ? 'Kosongkan Pilihan'
+                            : 'Pilih Semua'}
+                        </button>
+                      )}
+                    </div>
+
+                    {filteredList.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 max-h-32 overflow-y-auto">
+                        {filteredList.map((tx) => {
+                          const included = !excludedTxIds.has(tx.id);
+                          const count = resolveRecipientsForTx(tx, store).length;
+                          return (
+                            <label
+                              key={tx.id}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] cursor-pointer transition-colors ${
+                                included
+                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                  : 'bg-white border-slate-200 text-slate-400'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={included}
+                                onChange={() => toggleBatchTx(tx.id)}
+                                className="rounded border-slate-300"
+                              />
+                              <span className="font-mono font-medium">{tx.noBukti}</span>
+                              <span>
+                                {NAMA_BULAN[tx.bulan - 1]} ({count} org)
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {batchEntries.length === 0 ? (
+                    <div className="no-print bg-white border border-slate-200 rounded-xl p-12 text-center text-xs text-slate-500">
+                      Centang minimal satu pembayaran honor di atas untuk mencetak.
+                    </div>
+                  ) : (
+                    <div className="print-area space-y-6">
+                      {batchContent === 'SLIP_SAJA' ? (
+                        batchAllSlips.map(({ tx, recipient, indexInTx }, idx) => {
+                          const shouldBreak =
+                            slipDensity === 'PENUH' ? true : (idx + 1) % 2 === 0;
+                          return (
+                            <div
+                              key={`${tx.id}_${recipient.id}`}
+                              className={
+                                shouldBreak && idx < batchAllSlips.length - 1
+                                  ? 'print-page-break'
+                                  : ''
+                              }
+                            >
+                              <HonorSlipSheet
+                                tx={tx}
+                                recipient={recipient}
+                                indexInTx={indexInTx}
+                                school={school}
+                                kotaCetak={kotaCetak}
+                                compact={slipDensity === 'RINGKAS'}
+                              />
+                            </div>
+                          );
+                        })
+                      ) : (
+                        batchEntries.map(({ tx, recipients }, eIdx) => {
+                          const isLastEntry = eIdx === batchEntries.length - 1;
+                          return (
+                            <div
+                              key={tx.id}
+                              className={`space-y-6 ${!isLastEntry ? 'print-page-break' : ''}`}
+                            >
+                              <div
+                                className={
+                                  batchContent === 'DAFTAR_DAN_SLIP' ? 'print-page-break' : ''
+                                }
+                              >
+                                <HonorDaftarSheet
+                                  tx={tx}
+                                  recipients={recipients}
+                                  school={school}
+                                  dasarSk={dasarSk}
+                                  kotaCetak={kotaCetak}
+                                />
+                              </div>
+
+                              {batchContent === 'DAFTAR_DAN_SLIP' && (
+                                <div className="space-y-5">
+                                  {recipients.map((r, rIdx) => {
+                                    const shouldBreak =
+                                      slipDensity === 'PENUH'
+                                        ? true
+                                        : (rIdx + 1) % 2 === 0;
+                                    return (
+                                      <div
+                                        key={r.id}
+                                        className={
+                                          shouldBreak && rIdx < recipients.length - 1
+                                            ? 'print-page-break'
+                                            : ''
+                                        }
+                                      >
+                                        <HonorSlipSheet
+                                          tx={tx}
+                                          recipient={r}
+                                          indexInTx={rIdx}
+                                          school={school}
+                                          kotaCetak={kotaCetak}
+                                          compact={slipDensity === 'RINGKAS'}
+                                        />
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </>
