@@ -340,6 +340,53 @@ export default function App() {
     showToast('success', `${items.length} rincian dari PDF berhasil dimasukkan ke Kertas Kerja.`);
   };
 
+  const handleApplyTemplate2027 = async (
+    items: Omit<RkasItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>[],
+    options: { setTahun2027: boolean; paguReguler: number },
+  ) => {
+    if (items.length === 0) return;
+    if (user) {
+      const created = await createRkasItemsBatch(user.uid, items);
+      setRkas((prev) => [...prev, ...created]);
+      if (options.setTahun2027 && school) {
+        const { ownerId: _o, createdAt: _c, updatedAt: _u, ...base } = school;
+        const nextSchool = await saveSchoolProfile(
+          user.uid,
+          {
+            ...base,
+            tahunAnggaran: 2027,
+            paguReguler: options.paguReguler > 0 ? options.paguReguler : base.paguReguler,
+          },
+          false,
+        );
+        setSchool(nextSchool);
+      }
+    } else if (localMode) {
+      const created: RkasItem[] = items.map((item) => ({
+        ...item,
+        id: makeLocalId('rkas'),
+        ownerId: 'local',
+        totalAnggaran: Math.round(item.volume * item.hargaSatuan),
+      }));
+      setRkas((prev) => [...prev, ...created]);
+      if (options.setTahun2027 && school) {
+        setSchool({
+          ...school,
+          tahunAnggaran: 2027,
+          paguReguler: options.paguReguler > 0 ? options.paguReguler : school.paguReguler,
+        });
+      }
+    } else {
+      return;
+    }
+    showToast(
+      'success',
+      options.setTahun2027
+        ? `${items.length} rincian Template ARKAS 2027 dimuat & Tahun Anggaran diatur ke 2027.`
+        : `${items.length} rincian Template ARKAS 2027 berhasil ditambahkan.`,
+    );
+  };
+
   const handleUpdateRkas = async (
     id: string,
     updates: Partial<Omit<RkasItem, 'id' | 'ownerId' | 'tahunAnggaran' | 'createdAt' | 'updatedAt'>>,
@@ -777,6 +824,7 @@ export default function App() {
                     showToast('success', 'Status pengesahan RKAS telah diperbarui.');
                   }}
                   onImportBatch={handleCreateRkasBatch}
+                  onApplyTemplate2027={handleApplyTemplate2027}
                 />
               )}
               {activeNav === 'bku' && (

@@ -1,7 +1,22 @@
 import { useMemo, useState } from 'react';
-import { Check, Pencil, Plus, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
-import { PdfImportModal } from './PdfImportModal';
 import {
+  AlertTriangle,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { PdfImportModal } from './PdfImportModal';
+import { Rkas2027TemplateModal } from './Rkas2027TemplateModal';
+import {
+  BOSP_2027_RULES,
+  evaluateRkas2027Compliance,
   formatRupiah,
   KEGIATAN_CATALOG,
   NAMA_BULAN_SINGKAT,
@@ -33,6 +48,10 @@ interface RkasViewProps {
   onRefreshStatus?: () => Promise<void>;
   onImportBatch?: (
     items: Omit<RkasItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>[],
+  ) => Promise<void>;
+  onApplyTemplate2027?: (
+    items: Omit<RkasItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>[],
+    options: { setTahun2027: boolean; paguReguler: number },
   ) => Promise<void>;
 }
 
@@ -82,12 +101,14 @@ export function RkasView({
   onDelete,
   onRefreshStatus,
   onImportBatch,
+  onApplyTemplate2027,
 }: RkasViewProps) {
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'ALL' | SumberDana>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | StatusRkas>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [template2027Open, setTemplate2027Open] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm());
   const [saving, setSaving] = useState(false);
@@ -150,6 +171,11 @@ export function RkasView({
   const totalAll = items.reduce((s, i) => s + i.totalAnggaran, 0);
   const totalFiltered = filtered.reduce((s, i) => s + i.totalAnggaran, 0);
   const sisaPagu = totalPagu - totalAll;
+  const compliance2027 = useMemo(
+    () => evaluateRkas2027Compliance(items, school),
+    [items, school],
+  );
+  const hasItems = items.length > 0;
 
   const computedTotal = Math.round((Number(form.volume) || 0) * (Number(form.hargaSatuan) || 0));
   const alokasiSum = form.alokasiBulan.reduce((a, b) => a + (Number(b) || 0), 0);
@@ -291,6 +317,16 @@ export function RkasView({
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {onApplyTemplate2027 && (
+            <button
+              type="button"
+              onClick={() => setTemplate2027Open(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <BookOpen className="w-4 h-4 text-[#0F2942]" />
+              <span>Template 2027</span>
+            </button>
+          )}
           {onImportBatch && (
             <button
               type="button"
@@ -370,6 +406,121 @@ export function RkasView({
           >
             {formatRupiah(sisaPagu)}
           </p>
+        </div>
+      </div>
+
+      {/* Central compliance strip (Permendikdasmen Nomor 8 Tahun 2026) */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-100">
+          <div>
+            <p className="text-xs font-semibold text-slate-900">
+              Kepatuhan Juknis BOSP Pusat · {BOSP_2027_RULES.regulasi}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Dihitung dari pagu BOSP Reguler{' '}
+              <span className="font-mono tabular-nums text-slate-700">
+                {formatRupiah(compliance2027.paguRegulerBase)}
+              </span>{' '}
+              · {school?.jenjang ?? 'SD'} ({school?.statusSekolah ?? 'Negeri'})
+            </p>
+          </div>
+          {onApplyTemplate2027 && (
+            <button
+              type="button"
+              onClick={() => setTemplate2027Open(true)}
+              className="text-xs font-medium text-[#0F2942] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Muat Template ARKAS 2027
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="flex items-start gap-2.5">
+            {!hasItems ? (
+              <BookOpen className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+            ) : compliance2027.honorOk ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+            )}
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500">
+                Honor Non-ASN (maks. {compliance2027.honorCapPct}%)
+              </p>
+              <p
+                className={`text-sm font-semibold font-mono tabular-nums mt-0.5 ${
+                  !hasItems
+                    ? 'text-slate-700'
+                    : compliance2027.honorOk
+                      ? 'text-slate-900'
+                      : 'text-red-700'
+                }`}
+              >
+                {compliance2027.honorPct.toFixed(1)}%{' '}
+                <span className="text-xs font-normal text-slate-500">
+                  ({formatRupiah(compliance2027.honorTotal)})
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5">
+            {!hasItems ? (
+              <BookOpen className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+            ) : compliance2027.bukuOk ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+            )}
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500">
+                Buku Teks / Perpustakaan (min. {compliance2027.bukuMinPct}%)
+              </p>
+              <p
+                className={`text-sm font-semibold font-mono tabular-nums mt-0.5 ${
+                  !hasItems
+                    ? 'text-slate-700'
+                    : compliance2027.bukuOk
+                      ? 'text-slate-900'
+                      : 'text-amber-700'
+                }`}
+              >
+                {compliance2027.bukuPct.toFixed(1)}%{' '}
+                <span className="text-xs font-normal text-slate-500">
+                  ({formatRupiah(compliance2027.bukuTotal)})
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5">
+            {!hasItems ? (
+              <BookOpen className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+            ) : compliance2027.sarprasOk ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+            )}
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500">
+                Pemeliharaan Sarpras (maks. {compliance2027.sarprasMaxPct}%)
+              </p>
+              <p
+                className={`text-sm font-semibold font-mono tabular-nums mt-0.5 ${
+                  !hasItems
+                    ? 'text-slate-700'
+                    : compliance2027.sarprasOk
+                      ? 'text-slate-900'
+                      : 'text-red-700'
+                }`}
+              >
+                {compliance2027.sarprasPct.toFixed(1)}%{' '}
+                <span className="text-xs font-normal text-slate-500">
+                  ({formatRupiah(compliance2027.sarprasTotal)})
+                </span>
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -807,6 +958,15 @@ export function RkasView({
           tahunAnggaran={school?.tahunAnggaran ?? 2026}
           onClose={() => setPdfModalOpen(false)}
           onImport={onImportBatch}
+        />
+      )}
+
+      {/* Template Kertas Kerja ARKAS 2027 Modal */}
+      {template2027Open && onApplyTemplate2027 && (
+        <Rkas2027TemplateModal
+          school={school}
+          onClose={() => setTemplate2027Open(false)}
+          onApply={onApplyTemplate2027}
         />
       )}
     </div>
