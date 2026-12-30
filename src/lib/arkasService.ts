@@ -273,6 +273,24 @@ export async function deleteRkasItem(uid: string, id: string): Promise<void> {
   }
 }
 
+export async function deleteRkasItemsBatch(uid: string, ids: string[]): Promise<void> {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+  if (uniqueIds.length === 0) return;
+  const path = `schools/${uid}/rkas`;
+  const CHUNK_SIZE = 450;
+  try {
+    for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const id of uniqueIds.slice(i, i + CHUNK_SIZE)) {
+        batch.delete(doc(db, 'schools', uid, 'rkas', id));
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function createBkuTransaction(
   uid: string,
   tx: Omit<BkuTransaction, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,

@@ -45,6 +45,7 @@ interface RkasViewProps {
   ) => Promise<void>;
   onUpdateStatus: (id: string, status: StatusRkas) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  onDeleteBatch?: (ids: string[]) => Promise<void>;
   onRefreshStatus?: () => Promise<void>;
   onImportBatch?: (
     items: Omit<RkasItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>[],
@@ -99,6 +100,7 @@ export function RkasView({
   onUpdate,
   onUpdateStatus,
   onDelete,
+  onDeleteBatch,
   onRefreshStatus,
   onImportBatch,
   onApplyTemplate2027,
@@ -114,6 +116,10 @@ export function RkasView({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [deleteModalMode, setDeleteModalMode] = useState<'selected' | 'all' | null>(null);
+  const [deletingBatch, setDeletingBatch] = useState(false);
+  const [deleteBatchError, setDeleteBatchError] = useState<string | null>(null);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
   const [rekQuery, setRekQuery] = useState('');
@@ -176,6 +182,61 @@ export function RkasView({
     [items, school],
   );
   const hasItems = items.length > 0;
+
+  const validSelectedIds = useMemo(() => {
+    const existing = new Set(items.map((i) => i.id));
+    return Array.from(selectedIds).filter((id) => existing.has(id));
+  }, [items, selectedIds]);
+  const selectedIdSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((item) => selectedIdSet.has(item.id));
+  const deleteTargets = useMemo(() => {
+    if (deleteModalMode === 'all') return items;
+    if (deleteModalMode === 'selected') return items.filter((i) => selectedIdSet.has(i.id));
+    return [];
+  }, [deleteModalMode, items, selectedIdSet]);
+  const deleteTargetTotal = deleteTargets.reduce((s, i) => s + i.totalAnggaran, 0);
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllFiltered = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const item of filtered) next.delete(item.id);
+      } else {
+        for (const item of filtered) next.add(item.id);
+      }
+      return next;
+    });
+  };
+
+  const handleConfirmBatchDelete = async () => {
+    if (!onDeleteBatch || deleteTargets.length === 0) return;
+    setDeleteBatchError(null);
+    setDeletingBatch(true);
+    try {
+      const idsToRemove = deleteTargets.map((i) => i.id);
+      await onDeleteBatch(idsToRemove);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of idsToRemove) next.delete(id);
+        return next;
+      });
+      setDeleteModalMode(null);
+    } catch {
+      setDeleteBatchError('Gagal menghapus kertas kerja. Silakan coba lagi.');
+    } finally {
+      setDeletingBatch(false);
+    }
+  };
 
   const computedTotal = Math.round((Number(form.volume) || 0) * (Number(form.hargaSatuan) || 0));
   const alokasiSum = form.alokasiBulan.reduce((a, b) => a + (Number(b) || 0), 0);
@@ -566,8 +627,51 @@ export function RkasView({
             <option value="DIAJUKAN">Diajukan</option>
             <option value="DISAHKAN">Disahkan</option>
           </select>
+
+          {onDeleteBatch && items.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteBatchError(null);
+                setDeleteModalMode('all');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-red-200 text-red-700 rounded-lg hover:bg-red-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Hapus Kertas Kerja</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Selected rows batch bar */}
+      {onDeleteBatch && validSelectedIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-red-50/70 border border-red-200 rounded-lg px-4 py-2.5 text-xs">
+          <span className="font-medium text-red-900 tabular-nums">
+            {validSelectedIds.length} rincian dipilih
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="px-3 py-1.5 font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Batal Pilih
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteBatchError(null);
+                setDeleteModalMode('selected');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-red-600 rounded-md hover:bg-red-700 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Hapus Terpilih</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Table */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -593,6 +697,17 @@ export function RkasView({
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-left text-xs font-medium text-slate-500">
+                  {onDeleteBatch && (
+                    <th className="py-3 pl-4 pr-2 w-10">
+                      <input
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        onChange={toggleSelectAllFiltered}
+                        aria-label="Pilih semua rincian yang ditampilkan"
+                        className="w-4 h-4 rounded border-slate-300 text-[#0F2942] focus:ring-[#0F2942] cursor-pointer"
+                      />
+                    </th>
+                  )}
                   <th className="py-3 px-4 whitespace-nowrap">Kode & Kegiatan</th>
                   <th className="py-3 px-4">Uraian Belanja</th>
                   <th className="py-3 px-4 whitespace-nowrap">Sumber Dana</th>
@@ -605,7 +720,23 @@ export function RkasView({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50/70 align-top">
+                  <tr
+                    key={item.id}
+                    className={`hover:bg-slate-50/70 align-top ${
+                      selectedIdSet.has(item.id) ? 'bg-slate-50' : ''
+                    }`}
+                  >
+                    {onDeleteBatch && (
+                      <td className="py-3 pl-4 pr-2 w-10">
+                        <input
+                          type="checkbox"
+                          checked={selectedIdSet.has(item.id)}
+                          onChange={() => toggleSelectRow(item.id)}
+                          aria-label={`Pilih ${item.uraian}`}
+                          className="w-4 h-4 mt-0.5 rounded border-slate-300 text-[#0F2942] focus:ring-[#0F2942] cursor-pointer"
+                        />
+                      </td>
+                    )}
                     <td className="py-3 px-4 whitespace-nowrap">
                       <div className="text-xs font-mono text-slate-600">{item.kodeKegiatan}</div>
                       <div className="text-xs text-slate-500 max-w-[180px] truncate" title={item.namaKegiatan}>
@@ -697,7 +828,10 @@ export function RkasView({
               </tbody>
               <tfoot>
                 <tr className="border-t border-slate-200 bg-slate-50/70">
-                  <td colSpan={5} className="py-3 px-4 text-xs font-medium text-slate-600 text-right">
+                  <td
+                    colSpan={onDeleteBatch ? 6 : 5}
+                    className="py-3 px-4 text-xs font-medium text-slate-600 text-right"
+                  >
                     Total ({filtered.length} rincian ditampilkan)
                   </td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
@@ -968,6 +1102,91 @@ export function RkasView({
           onClose={() => setTemplate2027Open(false)}
           onApply={onApplyTemplate2027}
         />
+      )}
+
+      {/* Batch / Full Kertas Kerja Delete Confirmation Modal */}
+      {deleteModalMode && onDeleteBatch && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="p-2 rounded-lg bg-red-50 text-red-600 shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    {deleteModalMode === 'all'
+                      ? 'Hapus Seluruh Kertas Kerja?'
+                      : `Hapus ${deleteTargets.length} Rincian Terpilih?`}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {deleteModalMode === 'all'
+                      ? `Seluruh ${deleteTargets.length} rincian kegiatan RKAS Tahun Anggaran ${school?.tahunAnggaran ?? 2026} akan dihapus.`
+                      : `${deleteTargets.length} rincian kegiatan yang dipilih akan dihapus dari Kertas Kerja.`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteModalMode(null)}
+                disabled={deletingBatch}
+                aria-label="Tutup konfirmasi hapus"
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-xs space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Jumlah rincian</span>
+                <span className="font-mono tabular-nums font-medium text-slate-900">
+                  {deleteTargets.length} kegiatan
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Total nilai anggaran</span>
+                <span className="font-mono tabular-nums font-semibold text-red-700">
+                  {formatRupiah(deleteTargetTotal)}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Tindakan ini tidak dapat dibatalkan. Data transaksi Buku Kas Umum (BKU), pajak, dan
+              kwitansi yang sudah tercatat tetap aman dan tidak ikut terhapus.
+            </p>
+
+            {deleteBatchError && (
+              <div className="px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+                {deleteBatchError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeleteModalMode(null)}
+                disabled={deletingBatch}
+                className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBatchDelete}
+                disabled={deletingBatch || deleteTargets.length === 0}
+                className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 cursor-pointer disabled:opacity-60"
+              >
+                {deletingBatch
+                  ? 'Menghapus...'
+                  : deleteModalMode === 'all'
+                    ? 'Ya, Hapus Semua'
+                    : 'Ya, Hapus Terpilih'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

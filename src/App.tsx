@@ -32,6 +32,7 @@ import {
   createRkasItemsBatch,
   deleteBkuTransaction,
   deleteRkasItem,
+  deleteRkasItemsBatch,
   fetchAllSchoolData,
   fetchSchoolProfile,
   reopenMonthlyPeriod,
@@ -418,6 +419,19 @@ export default function App() {
     }
     setRkas((prev) => prev.filter((i) => i.id !== id));
     showToast('success', 'Rincian kegiatan dihapus.');
+  };
+
+  const handleDeleteRkasBatch = async (ids: string[]) => {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    if (uniqueIds.length === 0) return;
+    if (user) {
+      await deleteRkasItemsBatch(user.uid, uniqueIds);
+    } else if (!localMode) {
+      return;
+    }
+    const idSet = new Set(uniqueIds);
+    setRkas((prev) => prev.filter((i) => !idSet.has(i.id)));
+    showToast('success', `${uniqueIds.length} rincian Kertas Kerja berhasil dihapus.`);
   };
 
   const handleCreateBkuTx = async (
@@ -825,6 +839,7 @@ export default function App() {
                   }}
                   onImportBatch={handleCreateRkasBatch}
                   onApplyTemplate2027={handleApplyTemplate2027}
+                  onDeleteBatch={handleDeleteRkasBatch}
                 />
               )}
               {activeNav === 'bku' && (
